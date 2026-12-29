@@ -1,0 +1,20 @@
+diff --git a/configure b/configure
+index 1b25c38..393cfe0 100755
+--- a/configure
++++ b/configure
+@@ -23842,6 +23842,7 @@ else case e in #(
+ esac
+ fi
+ 
++if test x_$withval = x_yes -o x_$withval != x_no; then
+ { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for libexpat" >&5
+ printf %s "checking for libexpat... " >&6; }
+ found_libexpat="no"
+@@ -23880,6 +23881,7 @@ else case e in #(
+ esac
+ fi
+ printf "%s\n" "#define HAVE_DECL_XML_STOPPARSER $ac_have_decl" >>confdefs.h
++fi
+ 
+ 
+ # hiredis (redis C client for cachedb)

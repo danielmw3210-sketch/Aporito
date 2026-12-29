@@ -1,0 +1,297 @@
+name: ci/gh-actions/cli
+
+on:
+  push:
+    paths-ignore: &paths-ignore
+      - '**/*.md'
+      - 'docs/**'
+      - 'utils/conf/**'
+      - 'utils/fish/**'
+      - 'utils/gpg_keys/**'
+      - 'utils/openrc/**'
+      - 'utils/systemd/**'
+  pull_request:
+    paths-ignore: *paths-ignore
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  USE_DEVICE_TREZOR_MANDATORY: ON
+  CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_OPT_LEVEL: 3
+
+jobs:
+  build-macos:
+    name: 'macOS (brew)'
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: restore ccache
+        uses: actions/cache/restore@v6
+        id: ccache-restore
+        with:
+          path: /Users/runner/Library/Caches/ccache
+          key: ccache-${{ runner.os }}-build-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-build-
+      - &set-make-job-count
+        uses: ./.github/actions/set-make-job-count
+      - name: install dependencies
+        run: |
+          brew update
+          brew install --quiet cmake boost hidapi openssl zmq unbound protobuf ccache
+      - &build
+        name: build
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: ${{ env.MAKE_JOB_COUNT }}
+        # ARCH="default" (not "native") ensures, that a different execution host can execute binaries compiled elsewhere.
+        run: |
+          ccache --max-size=150M
+          ccache --zero-stats
+          ccache_start=$(date +%s)
+          cmake -S . -B build -D ARCH="default" -D BUILD_TESTS=ON -D BUILD_GUI_DEPS=ON -D ENABLE_FUZZ_TEST=ON -D CMAKE_BUILD_TYPE=Release $EXTRA_CMAKE_FLAGS
+          cmake --build build --target all
+          ccache --evict-older-than $(($(date +%s) - ccache_start + 1))s
+          ccache --show-stats --verbose
+      - name: save ccache
+        uses: actions/cache/save@v6
+        if: github.event_name != 'pull_request' && steps.ccache-restore.outputs.cache-hit != 'true'
+        with:
+          path: /Users/runner/Library/Caches/ccache
+          key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
+      - &reduced-tests
+        name: reduced tests
+        working-directory: build
+        env:
+          GTEST_FILTER: -DNSResolver.*:AddressFromURL.*:select_outputs.*
+        run: ctest --output-on-failure --timeout 3600 -E "functional_tests_rpc|core_tests|cnv4-jit|hash-variant2-int-sqrt|wide_difficulty"
+
+  build-windows:
+    name: 'Windows (MSYS2)'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - *checkout
+      - name: restore ccache
+        uses: actions/cache/restore@v6
+        id: ccache-restore
+        with:
+          path: C:\Users\runneradmin\AppData\Local\ccache
+          key: ccache-${{ runner.os }}-build-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-build-
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: ucrt64
+          update: true
+          cache: false
+          install: pactoys
+      - name: install dependencies
+        run: |
+          for i in 1 2 3; do
+            pacboy --noconfirm -S --needed toolchain:p cmake:p ccache:p boost:p openssl:p zeromq:p libsodium:p hidapi:p protobuf:p libusb:p unbound:p rust:p git:p && exit 0
+            sleep 30
+          done
+          exit 1
+      - *set-make-job-count
+      - *build
+      - name: save ccache
+        uses: actions/cache/save@v6
+        if: github.event_name != 'pull_request' && steps.ccache-restore.outputs.cache-hit != 'true'
+        with:
+          path: C:\Users\runneradmin\AppData\Local\ccache
+          key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
+      - *reduced-tests
+
+  build-arch:
+    name: 'Arch Linux'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: archlinux:latest
+    steps:
+      - name: install dependencies
+        run: pacman -Syu --noconfirm base-devel git rust cmake boost boost-libs openssl zeromq unbound libsodium python3 hidapi libusb protobuf ccache
+      - &configure-git
+        name: configure git
+        run: git config --global --add safe.directory '*'
+      - *checkout
+      - name: restore ccache
+        uses: actions/cache/restore@v6
+        id: ccache-restore
+        with:
+          path: ~/.cache/ccache
+          key: ccache-arch-build-${{ github.sha }}
+          restore-keys: ccache-arch-build-
+      - *set-make-job-count
+      - *build
+      - &save-ccache
+        name: save ccache
+        uses: actions/cache/save@v6
+        if: github.event_name != 'pull_request' && steps.ccache-restore.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
+
+  build-linux:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Oldest supported Debian version
+          - name: Debian 12
+            container: debian:12
+          # Oldest supported Ubuntu LTS version
+          - name: Ubuntu 22.04
+            container: ubuntu:22.04
+    container:
+      image: ${{ matrix.container }}
+      env:
+        DEBIAN_FRONTEND: noninteractive
+    steps:
+      - &set-apt-conf
+        name: set apt conf
+        run: |
+          tee -a /etc/apt/apt.conf.d/80-custom << EOF
+          Acquire::Retries "3";
+          Acquire::http::Timeout "120";
+          Acquire::ftp::Timeout "120";
+          EOF
+      - &update-apt
+        name: update apt
+        run: apt update
+      - &install-dependencies
+        name: install monero dependencies
+        run: apt -y install build-essential cmake libboost-all-dev libunbound-dev pkg-config libssl-dev libzmq3-dev libsodium-dev libhidapi-dev libusb-1.0-0-dev libprotobuf-dev protobuf-compiler ccache curl git
+      - &install-rust
+        name: install rust
+        run: |
+          curl -O https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init
+          echo "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55 rustup-init" | sha256sum -c
+          chmod +x rustup-init
+          ./rustup-init -y --profile minimal --default-toolchain 1.93
+          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+      - *configure-git
+      - *checkout
+      - &restore-ccache
+        name: restore ccache
+        uses: actions/cache/restore@v6
+        id: ccache-restore
+        with:
+          path: ~/.cache/ccache
+          key: ccache-${{ matrix.container }}-build-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.container }}-build-
+      - *set-make-job-count
+      - *build
+      - *save-ccache
+
+  test-ubuntu:
+    name: "${{ matrix.name }} (tests)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      matrix:
+        include:
+          # Most popular Ubuntu LTS version
+          - name: Ubuntu 24.04
+            container: ubuntu:24.04
+    container:
+      image: ${{ matrix.container }}
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      # Setting up a loop device (losetup) requires additional capabilities.
+      # tests/create_test_disks.sh
+      options: --privileged
+    env:
+      EXTRA_CMAKE_FLAGS: -D ENABLE_FCMP_INTEGRATION=ON -D EXPECT_FUNCTIONAL_TESTS=ON -D BUILD_DEBUG_UTILITIES=ON
+    steps:
+      - *set-apt-conf
+      - *update-apt
+      - *install-dependencies
+      - *install-rust
+      - name: install Python dependencies
+        run: apt -y install --no-install-recommends python3-requests python3-zmq python3-deepdiff
+      - *configure-git
+      - *checkout
+      - *restore-ccache
+      - name: create dummy disk drives for testing
+        run: tests/create_test_disks.sh >> $GITHUB_ENV
+      - *set-make-job-count
+      - *build
+      - *save-ccache
+      - name: use reduced slow-hash iterations for core_tests
+        if: github.event_name == 'pull_request'
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: ${{ env.MAKE_JOB_COUNT }}
+        run: |
+          cmake -S . -B build -D CMAKE_C_FLAGS=-DMONERO_CRYPTO_SLOW_HASH_ITER=20
+          cmake --build build --target core_tests
+      - name: run tests
+        timeout-minutes: 120
+        env:
+          DNS_PUBLIC: tcp
+        run: ctest --test-dir build --output-on-failure --parallel 2 --timeout 4500
+      - name: upload test logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs
+          path: |
+            build/tests/functional_tests/*.log
+            build/tests/libwallet_api_tests/*.log
+          if-no-files-found: ignore
+
+  build-docker:
+    name: 'Docker'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    cache-mode: none
+    steps:
+      - *checkout
+      - name: build image
+        run: docker build .
+
+  source-archive:
+    name: "source archive"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    cache-mode: none
+    container:
+      image: ubuntu:22.04
+      env:
+        DEBIAN_FRONTEND: noninteractive
+    steps:
+      - *set-apt-conf
+      - *update-apt
+      - name: install dependencies
+        run: apt install -y git python3-pip
+      - *configure-git
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: recursive
+      - name: archive
+        run: |
+          echo "git-archive-all==1.24.0 --hash=sha256:c7212ff853dd3bb155f201f8c20a673e44d98785ce740e65d4c80c0b3b522ab6" | pip install --require-hashes -r /dev/stdin
+          VERSION="monero-$(git describe --always)"
+          OUTPUT="$VERSION.tar.gz"
+          echo "OUTPUT=$OUTPUT" >> $GITHUB_ENV
+          git-archive-all --prefix "$VERSION/" --force-submodules "$OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.OUTPUT }}
+          archive: false
