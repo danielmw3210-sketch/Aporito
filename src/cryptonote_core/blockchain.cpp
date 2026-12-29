@@ -945,7 +945,9 @@ difficulty_type Blockchain::get_difficulty_for_next_block()
     m_difficulties = difficulties;
   }
   size_t target = get_difficulty_target();
-  difficulty_type diff = next_difficulty(timestamps, difficulties, target);
+  (void)target;
+  // Aporrito uses zero-hash-power PoA/PoS consensus; difficulty is fixed to 1 per block.
+  difficulty_type diff = 1;
 
   CRITICAL_REGION_LOCAL1(m_difficulty_lock);
   m_difficulty_for_next_block_top_hash = top_hash;
@@ -1304,9 +1306,10 @@ difficulty_type Blockchain::get_next_difficulty_for_alternative_chain(const std:
 
   // FIXME: This will fail if fork activation heights are subject to voting
   size_t target = get_ideal_hard_fork_version(bei.height) < 2 ? DIFFICULTY_TARGET_V1 : DIFFICULTY_TARGET_V2;
+  (void)target;
 
-  // calculate the difficulty target for the block and return it
-  return next_difficulty(timestamps, cumulative_difficulties, target);
+  // Aporrito uses zero-hash-power PoA/PoS consensus; difficulty is fixed to 1 per block.
+  return 1;
 }
 //------------------------------------------------------------------
 // This function does a sanity check on basic things that all miner
@@ -1919,38 +1922,14 @@ bool Blockchain::handle_alternative_block(const block& b, const crypto::hash& id
       return false;
     }
 
-    // Check the block's hash against the difficulty target for its alt chain
+    // Verify PoA consensus (proposer slot, proposer signature, and >= 2/3 quorum attestations)
     difficulty_type current_diff = get_next_difficulty_for_alternative_chain(alt_chain, bei);
     CHECK_AND_ASSERT_MES(current_diff, false, "!!!!!!! DIFFICULTY OVERHEAD !!!!!!!");
-    crypto::hash proof_of_work;
-    memset(proof_of_work.data, 0xff, sizeof(proof_of_work.data));
-    if (b.major_version >= RX_BLOCK_VERSION)
+    const uint64_t genesis_ts = m_db->height() > 0 ? m_db->get_block_timestamp(0) : b.timestamp;
+    const auto validators = aporrito::get_genesis_poa_validators(m_nettype);
+    if (!aporrito::verify_poa_block_consensus(id, b.consensus, b.consensus_sigs, b.timestamp, bei.height, genesis_ts, validators))
     {
-      crypto::hash seedhash = null_hash;
-      uint64_t seedheight = rx_seedheight(bei.height);
-      // seedblock is on the alt chain somewhere
-      if (alt_chain.size() && alt_chain.front().height <= seedheight)
-      {
-        for (auto it=alt_chain.begin(); it != alt_chain.end(); it++)
-        {
-          if (it->height == seedheight+1)
-          {
-            seedhash = it->bl.prev_id;
-            break;
-          }
-        }
-      } else
-      {
-        seedhash = get_block_id_by_height(seedheight);
-      }
-      get_altblock_longhash(bei.bl, proof_of_work, seedhash);
-    } else
-    {
-      get_block_longhash(this, bei.bl, proof_of_work, bei.height, 0);
-    }
-    if(!check_hash(proof_of_work, current_diff))
-    {
-      MERROR_VER("Block with id: " << id << std::endl << " for alternative chain, does not have enough proof of work: " << proof_of_work << std::endl << " expected difficulty: " << current_diff);
+      MERROR_VER("Block with id: " << id << " for alternative chain failed PoA consensus verification at height " << bei.height);
       bvc.m_verifivation_failed = true;
       bvc.m_bad_pow = true;
       return false;
@@ -3938,19 +3917,11 @@ leave:
 #endif
   if (!fast_check)
   {
-    auto it = m_blocks_longhash_table.find(id);
-    if (it != m_blocks_longhash_table.end())
+    const uint64_t genesis_ts = blockchain_height > 0 ? m_db->get_block_timestamp(0) : bl.timestamp;
+    const auto validators = aporrito::get_genesis_poa_validators(m_nettype);
+    if (!aporrito::verify_poa_block_consensus(id, bl.consensus, bl.consensus_sigs, bl.timestamp, blockchain_height, genesis_ts, validators))
     {
-      precomputed = true;
-      proof_of_work = it->second;
-    }
-    else
-      proof_of_work = get_block_longhash(this, bl, blockchain_height, 0);
-
-    // validate proof_of_work versus difficulty target
-    if(!check_hash(proof_of_work, current_diffic))
-    {
-      MERROR_VER("Block with id: " << id << std::endl << "does not have enough proof of work: " << proof_of_work << " at height " << blockchain_height << ", unexpected difficulty: " << current_diffic);
+      MERROR_VER("Block with id: " << id << " failed PoA consensus verification at height " << blockchain_height);
       bvc.m_verifivation_failed = true;
       bvc.m_bad_pow = true;
       goto leave;

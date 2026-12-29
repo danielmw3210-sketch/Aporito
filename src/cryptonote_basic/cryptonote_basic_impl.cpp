@@ -98,14 +98,20 @@ namespace cryptonote {
       median_weight = full_reward_zone;
     }
 
-    if (current_block_weight <= median_weight) {
-      reward = base_reward;
-      return true;
-    }
-
     if(current_block_weight > 2 * median_weight) {
       MERROR("Block cumulative weight is too big: " << current_block_weight << ", expected less than " << 2 * median_weight);
       return false;
+    }
+
+    // Aporrito has zero PoW mining emission after genesis; proposers earn transaction fees only.
+    if (already_generated_coins > 0) {
+      reward = 0;
+      return true;
+    }
+
+    if (current_block_weight <= median_weight) {
+      reward = base_reward;
+      return true;
     }
 
     uint64_t product_hi;

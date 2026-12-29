@@ -44,6 +44,7 @@
 #include "serialization/crypto.h"
 #include "serialization/keyvalue_serialization.h" // eepe named serialization
 #include "cryptonote_config.h"
+#include "aporrito_consensus.h"
 #include "crypto/crypto.h"
 #include "crypto/hash.h"
 #include "ringct/rctTypes.h"
@@ -610,6 +611,7 @@ namespace cryptonote
     uint64_t timestamp;
     crypto::hash  prev_id;
     uint32_t nonce;
+    aporrito::block_consensus_header consensus;
 
     BEGIN_SERIALIZE()
       VARINT_FIELD(major_version)
@@ -617,6 +619,7 @@ namespace cryptonote
       VARINT_FIELD(timestamp)
       FIELD(prev_id)
       FIELD(nonce)
+      FIELD(consensus)
     END_SERIALIZE()
   };
 
@@ -634,6 +637,7 @@ namespace cryptonote
       hash_valid(b.is_hash_valid()),
       miner_tx(b.miner_tx),
       tx_hashes(b.tx_hashes),
+      consensus_sigs(b.consensus_sigs),
       hash(b.hash)
     {}
     block(block &&b):
@@ -641,6 +645,7 @@ namespace cryptonote
       hash_valid(b.is_hash_valid()),
       miner_tx(std::move(b.miner_tx)),
       tx_hashes(std::move(b.tx_hashes)),
+      consensus_sigs(std::move(b.consensus_sigs)),
       hash(std::move(b.hash))
     {
       b.miner_tx.set_null();
@@ -654,6 +659,7 @@ namespace cryptonote
         hash_valid = b.is_hash_valid();
         miner_tx = b.miner_tx;
         tx_hashes = b.tx_hashes;
+        consensus_sigs = b.consensus_sigs;
         hash = b.hash;
       }
       return *this;
@@ -666,6 +672,7 @@ namespace cryptonote
         hash_valid = b.is_hash_valid();
         miner_tx = std::move(b.miner_tx);
         tx_hashes = std::move(b.tx_hashes);
+        consensus_sigs = std::move(b.consensus_sigs);
         hash = std::move(b.hash);
         b.miner_tx.set_null();
         b.tx_hashes.clear();
@@ -679,6 +686,7 @@ namespace cryptonote
 
     transaction miner_tx;
     std::vector<crypto::hash> tx_hashes;
+    aporrito::block_consensus_sigs consensus_sigs;
 
     // hash cash
     mutable crypto::hash hash;
@@ -692,6 +700,7 @@ namespace cryptonote
       FIELD(tx_hashes)
       if (tx_hashes.size() > CRYPTONOTE_MAX_TX_PER_BLOCK)
         return false;
+      FIELD(consensus_sigs)
     END_SERIALIZE()
   };
 
