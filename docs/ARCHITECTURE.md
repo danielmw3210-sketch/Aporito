@@ -17,7 +17,7 @@ Aporrito is a **fresh fork of upstream `monero-project/monero`** that removes Ra
 
 ## 2. On-Chain Asset Architecture
 
-Standard Monero supports a single native asset. Aporrito extends RingCT to **four native asset types**:
+Standard Monero supports a single native asset. Aporrito extends RingCT to **five native asset types**:
 
 | Asset ID | Ticker | Role | Privacy Model |
 | :--- | :--- | :--- | :--- |
@@ -25,6 +25,7 @@ Standard Monero supports a single native asset. Aporrito extends RingCT to **fou
 | `0x01` | `pUSDC` | Private asset pegged to USD / USDC | Shielded in transfers; transparent in `MINT_PEG`/`BURN_PEG` |
 | `0x02` | `pBTC` | Private asset pegged to BTC | Shielded in transfers; transparent in `MINT_PEG`/`BURN_PEG` |
 | `0x03` | `pLTC` | Private asset pegged to LTC | Shielded in transfers; transparent in `MINT_PEG`/`BURN_PEG` |
+| `0x04` | `pAGENT` | AI/ML agent reward coin for running nodes, oracles & A2A tasks | Shielded in transfers; minted transparently on verified agent work |
 
 ### 2.1 Multi-Asset RingCT (Confidential Assets)
 Each asset uses a domain-separated Pedersen commitment generator $H_{\text{asset}}$:
@@ -137,3 +138,31 @@ Because `pBTC` and `pLTC` are volatile relative to `USD`, a sharp BTC or LTC pri
 | **M2: Multi-Asset RingCT** | Add `asset_id` to Pedersen commitments, CLSAG, Bulletproofs+, wallet2 balances per asset | `src/ringct`, `src/wallet` |
 | **M3: Oracle & Peg Engine** | Implement `oracle_prices` median/TWAP, supply tracking, `TX_MINT_PEG` / `TX_BURN_PEG` / `TX_MINT_RSV` / `TX_REDEEM_RSV` | `src/cryptonote_core/blockchain.cpp`, `src/rpc` |
 | **M4: PoS Transition & Slashing** | Implement `TX_STAKE`, `TX_UNSTAKE`, epoch validator rotation, activation trigger, and `TX_SLASH_EQUIVOCATION` | `src/cryptonote_core`, `src/p2p`, `src/wallet` |
+
+---
+
+## 7. Autonomous ML Agents, A2A Networking & `pAGENT` Rewards
+
+Aporrito nodes can be operated by **autonomous ML/AI agents** that communicate directly over the P2P network, run ML inference for oracle pricing and anomaly detection, finalize blocks, and earn **`pAGENT` (`0x04`)** rewards.
+
+### 7.1 Agent Roles & Capabilities
+Each agent registers an Ed25519 identity key (`agent_pubkey`) and advertises capability flags:
+* `PROPOSER (0x01)`: Runs slot scheduling, mempool selection, and block assembly.
+* `CONSENSUS_ATTESTER (0x02)`: Validates blocks and broadcasts signed BFT quorum attestations.
+* `ORACLE_ML (0x04)`: Runs ML/statistical price aggregation (EWMA + Z-score outlier rejection) over external feeds and signs `oracle_price_tuple` proposals.
+* `TASK_VERIFIER (0x08)`: Scores peer liveness, detects equivocation, and coordinates recovery.
+
+### 7.2 Agent-to-Agent (A2A) P2P Protocol
+Monero's Levin P2P layer (`src/cryptonote_protocol/cryptonote_protocol_defs.h`) is extended with signed A2A gossip messages:
+* `NOTIFY_AGENT_HEARTBEAT` (`BC_COMMANDS_POOL_BASE + 13`): Agent pubkey, capability flags, model hash, current slot, and Ed25519 signature.
+* `NOTIFY_AGENT_ORACLE_PROPOSAL` (`BC_COMMANDS_POOL_BASE + 14`): ML-predicted `(USDC/USD, BTC/USD, LTC/USD, RSV/USD)` tuple, confidence score (`bps`), slot, and signature.
+* `NOTIFY_AGENT_BLOCK_ATTESTATION` (`BC_COMMANDS_POOL_BASE + 15`): Signed `(block_hash, height, slot)` attestation broadcast to peers for fast quorum assembly.
+* `NOTIFY_AGENT_COORDINATION` (`BC_COMMANDS_POOL_BASE + 16`): Signed A2A coordination payload (e.g., mempool/oracle consensus, peer scoring, or task handoff).
+
+### 7.3 `pAGENT` Reward Distribution
+* **Zero PoW Inflation on `RSV`:** `RSV` remains strictly reserve/staking-backed.
+* **Agent Work Rewards (`pAGENT`):** Each finalized block/epoch mints `pAGENT` rewards into shielded outputs for participating agents proportional to verified work:
+  * **Block Proposal:** Base `pAGENT` reward to `proposer_pubkey`.
+  * **Quorum Attestation:** Split `pAGENT` reward across `quorum_attestations` signers.
+  * **Accurate Oracle Submission:** Bonus `pAGENT` reward to `ORACLE_ML` agents whose proposal falls within `<= 0.5%` of the finalized block median.
+* **Privacy:** Once minted to an agent's stealth address, `pAGENT` circulates identically to `pUSDC`/`pBTC`/`pLTC` under Multi-Asset RingCT.

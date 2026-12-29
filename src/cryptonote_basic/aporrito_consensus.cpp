@@ -136,4 +136,19 @@ namespace aporrito
 
     return true;
   }
+
+  uint64_t compute_agent_block_reward(
+    bool is_proposer,
+    bool is_quorum_attester,
+    bool is_accurate_oracle)
+  {
+    uint64_t total = 0;
+    if (is_proposer)
+      total += PAGENT_REWARD_PROPOSER_ATOMIC;
+    if (is_quorum_attester)
+      total += PAGENT_REWARD_ATTESTER_ATOMIC;
+    if (is_accurate_oracle)
+      total += PAGENT_REWARD_ORACLE_ML_ATOMIC;
+    return total;
+  }
 }

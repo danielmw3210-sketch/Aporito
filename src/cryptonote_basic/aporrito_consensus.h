@@ -15,16 +15,30 @@ namespace aporrito
 {
   enum class asset_id : uint8_t
   {
-    RSV   = 0x00,
-    pUSDC = 0x01,
-    pBTC  = 0x02,
-    pLTC  = 0x03
+    RSV    = 0x00,
+    pUSDC  = 0x01,
+    pBTC   = 0x02,
+    pLTC   = 0x03,
+    pAGENT = 0x04
   };
 
   inline bool is_valid_asset_id(uint8_t id)
   {
-    return id <= static_cast<uint8_t>(asset_id::pLTC);
+    return id <= static_cast<uint8_t>(asset_id::pAGENT);
   }
+
+  enum agent_capability : uint32_t
+  {
+    AGENT_CAP_PROPOSER           = 1u << 0,
+    AGENT_CAP_CONSENSUS_ATTESTER = 1u << 1,
+    AGENT_CAP_ORACLE_ML          = 1u << 2,
+    AGENT_CAP_TASK_VERIFIER      = 1u << 3
+  };
+
+  // Reward schedule constants for pAGENT (in atomic units, 1e12 = 1 pAGENT).
+  constexpr uint64_t PAGENT_REWARD_PROPOSER_ATOMIC    = 500000000000ULL; // 0.5 pAGENT
+  constexpr uint64_t PAGENT_REWARD_ATTESTER_ATOMIC    = 100000000000ULL; // 0.1 pAGENT
+  constexpr uint64_t PAGENT_REWARD_ORACLE_ML_ATOMIC   = 150000000000ULL; // 0.15 pAGENT
 
   // Fixed-point 1e8 USD prices signed into each block header by validators.
   struct oracle_price_tuple
@@ -102,4 +116,10 @@ namespace aporrito
     uint64_t height,
     uint64_t genesis_timestamp,
     const std::vector<crypto::public_key> &validators);
+
+  // Computes total pAGENT reward (atomic units) earned by an agent for a finalized block.
+  uint64_t compute_agent_block_reward(
+    bool is_proposer,
+    bool is_quorum_attester,
+    bool is_accurate_oracle);
 }

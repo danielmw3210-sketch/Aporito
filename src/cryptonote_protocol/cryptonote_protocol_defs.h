@@ -464,5 +464,112 @@ namespace cryptonote
 
     typedef epee::misc_utils::struct_init<request_t> request;
   };
-    
+
+  /************************************************************************
+  * Aporrito A2A (Agent-to-Agent) P2P messages                            *
+  *************************************************************************/
+  struct NOTIFY_AGENT_HEARTBEAT
+  {
+    const static int ID = BC_COMMANDS_POOL_BASE + 13;
+
+    struct request_t
+    {
+      crypto::public_key agent_pubkey;
+      uint32_t capabilities;
+      crypto::hash model_hash;
+      uint64_t slot;
+      crypto::signature sig;
+
+      BEGIN_KV_SERIALIZE_MAP()
+        KV_SERIALIZE_VAL_POD_AS_BLOB(agent_pubkey)
+        KV_SERIALIZE(capabilities)
+        KV_SERIALIZE_VAL_POD_AS_BLOB(model_hash)
+        KV_SERIALIZE(slot)
+        KV_SERIALIZE_VAL_POD_AS_BLOB(sig)
+      END_KV_SERIALIZE_MAP()
+    };
+
+    typedef epee::misc_utils::struct_init<request_t> request;
+  };
+
+  struct NOTIFY_AGENT_ORACLE_PROPOSAL
+  {
+    const static int ID = BC_COMMANDS_POOL_BASE + 14;
+
+    struct request_t
+    {
+      crypto::public_key agent_pubkey;
+      uint64_t slot;
+      uint64_t usdc_usd;
+      uint64_t btc_usd;
+      uint64_t ltc_usd;
+      uint64_t rsv_usd;
+      uint32_t confidence_bps;
+      crypto::signature sig;
+
+      BEGIN_KV_SERIALIZE_MAP()
+        KV_SERIALIZE_VAL_POD_AS_BLOB(agent_pubkey)
+        KV_SERIALIZE(slot)
+        KV_SERIALIZE(usdc_usd)
+        KV_SERIALIZE(btc_usd)
+        KV_SERIALIZE(ltc_usd)
+        KV_SERIALIZE(rsv_usd)
+        KV_SERIALIZE(confidence_bps)
+        KV_SERIALIZE_VAL_POD_AS_BLOB(sig)
+      END_KV_SERIALIZE_MAP()
+    };
+
+    typedef epee::misc_utils::struct_init<request_t> request;
+  };
+
+  struct NOTIFY_AGENT_BLOCK_ATTESTATION
+  {
+    const static int ID = BC_COMMANDS_POOL_BASE + 15;
+
+    struct request_t
+    {
+      crypto::public_key agent_pubkey;
+      crypto::hash block_hash;
+      uint64_t height;
+      uint64_t slot;
+      crypto::signature sig;
+
+      BEGIN_KV_SERIALIZE_MAP()
+        KV_SERIALIZE_VAL_POD_AS_BLOB(agent_pubkey)
+        KV_SERIALIZE_VAL_POD_AS_BLOB(block_hash)
+        KV_SERIALIZE(height)
+        KV_SERIALIZE(slot)
+        KV_SERIALIZE_VAL_POD_AS_BLOB(sig)
+      END_KV_SERIALIZE_MAP()
+    };
+
+    typedef epee::misc_utils::struct_init<request_t> request;
+  };
+
+  struct NOTIFY_AGENT_COORDINATION
+  {
+    const static int ID = BC_COMMANDS_POOL_BASE + 16;
+
+    struct request_t
+    {
+      crypto::public_key sender_pubkey;
+      crypto::public_key target_pubkey;
+      uint64_t slot;
+      std::string topic;
+      blobdata payload;
+      crypto::signature sig;
+
+      BEGIN_KV_SERIALIZE_MAP()
+        KV_SERIALIZE_VAL_POD_AS_BLOB(sender_pubkey)
+        KV_SERIALIZE_VAL_POD_AS_BLOB(target_pubkey)
+        KV_SERIALIZE(slot)
+        KV_SERIALIZE(topic)
+        KV_SERIALIZE(payload)
+        KV_SERIALIZE_VAL_POD_AS_BLOB(sig)
+      END_KV_SERIALIZE_MAP()
+    };
+
+    typedef epee::misc_utils::struct_init<request_t> request;
+  };
+
 }
