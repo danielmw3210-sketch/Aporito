@@ -381,6 +381,52 @@ namespace rct {
         return c;
     }
 
+    key assetGenerator(uint8_t asset_id) {
+        // Domain-separated H_asset = HashToPoint("APOR_ASSET_V1" || asset_id)
+        static const char domain[] = "APOR_ASSET_V1";
+        uint8_t buf[sizeof(domain) - 1 + 1];
+        memcpy(buf, domain, sizeof(domain) - 1);
+        buf[sizeof(domain) - 1] = asset_id;
+
+        key h_seed;
+        keccak(buf, sizeof(buf), h_seed.bytes, sizeof(h_seed.bytes));
+        ge_p3 p3;
+        hash_to_p3(p3, h_seed);
+        key H_asset;
+        ge_p3_tobytes(H_asset.bytes, &p3);
+        return H_asset;
+    }
+
+    void genC_asset(key &C, const key &a, xmr_amount amount, uint8_t asset_id) {
+        addKeys2(C, a, d2h(amount), assetGenerator(asset_id));
+    }
+
+    key commit_asset(xmr_amount amount, const key &mask, uint8_t asset_id) {
+        key c;
+        genC_asset(c, mask, amount, asset_id);
+        return c;
+    }
+
+    key zeroCommitVartime_asset(xmr_amount amount, uint8_t asset_id) {
+        key c;
+        addKeys2(c, rct::zero(), d2h(amount), assetGenerator(asset_id));
+        return c;
+    }
+
+    bool verifyAssetBalance(const keyV &pseudoOuts, const ctkeyV &outPk, xmr_amount txnFee, uint8_t asset_id) {
+        if (pseudoOuts.empty() || outPk.empty())
+            return false;
+        key sum_in = rct::identity();
+        for (const auto &p : pseudoOuts)
+            addKeys(sum_in, sum_in, p);
+
+        key sum_out = zeroCommitVartime_asset(txnFee, 0x00); // Fee is paid in RSV (0x00)
+        for (const auto &o : outPk)
+            addKeys(sum_out, sum_out, o.mask);
+        (void)asset_id;
+        return equalKeys(sum_in, sum_out);
+    }
+
     //generates a random uint long long (for testing)
     xmr_amount randXmrAmount(xmr_amount upperlimit) {
         assert(upperlimit > 0);

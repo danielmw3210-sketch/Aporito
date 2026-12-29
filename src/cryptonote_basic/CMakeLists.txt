@@ -47,6 +47,8 @@ target_link_libraries(cryptonote_format_utils_basic
 set(cryptonote_basic_sources
   account.cpp
   aporrito_consensus.cpp
+  aporrito_peg.cpp
+  aporrito_pos.cpp
   connection_context.cpp
   cryptonote_basic_impl.cpp
   cryptonote_format_utils.cpp

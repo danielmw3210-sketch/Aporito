@@ -98,6 +98,12 @@ namespace rct {
     key commit(xmr_amount amount, const key &mask);
     // make a pedersen commitment with zero key
     key zeroCommitVartime(xmr_amount amount);
+    // Multi-Asset RingCT (Aporrito): domain-separated H_asset = HashToPoint("APOR_ASSET_V1" || asset_id)
+    key assetGenerator(uint8_t asset_id);
+    void genC_asset(key &C, const key &a, xmr_amount amount, uint8_t asset_id);
+    key commit_asset(xmr_amount amount, const key &mask, uint8_t asset_id);
+    key zeroCommitVartime_asset(xmr_amount amount, uint8_t asset_id);
+    bool verifyAssetBalance(const keyV &pseudoOuts, const ctkeyV &outPk, xmr_amount txnFee, uint8_t asset_id);
     //generates a random uint long long
     xmr_amount randXmrAmount(xmr_amount upperlimit);
 

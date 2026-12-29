@@ -28,6 +28,7 @@
 
 set(unit_tests_sources
   account.cpp
+  aporrito_protocol.cpp
   apply_permutation.cpp
   address_from_url.cpp
   base58.cpp
